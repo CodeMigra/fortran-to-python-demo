@@ -42,20 +42,20 @@ def analyse(params: BeamParams) -> BeamResults:
     return BeamResults(max_deflection, max_moment, max_shear, max_stress)
 
 
-def deflection_at(x: float, params: BeamParams) -> float:
-    """Deflection at position x along the beam."""
+def deflection_at(x: np.ndarray, params: BeamParams) -> np.ndarray:
+    """Deflection at position(s) x along the beam. Accepts scalar or ndarray."""
     L, w, E, I = params.span, params.load, params.e_modulus, params.inertia
     return (w * x * (L**3 - 2*L*x**2 + x**3)) / (24 * E * I)
 
 
-def moment_at(x: float, params: BeamParams) -> float:
-    """Bending moment at position x."""
+def moment_at(x: np.ndarray, params: BeamParams) -> np.ndarray:
+    """Bending moment at position(s) x. Accepts scalar or ndarray."""
     L, w = params.span, params.load
     return (w / 2) * (L*x - x**2)
 
 
-def shear_at(x: float, params: BeamParams) -> float:
-    """Shear force at position x."""
+def shear_at(x: np.ndarray, params: BeamParams) -> np.ndarray:
+    """Shear force at position(s) x. Accepts scalar or ndarray."""
     return params.load * (params.span/2 - x)
 
 
@@ -63,15 +63,15 @@ def point_analysis(params: BeamParams, n_points: int = 10) -> np.ndarray:
     """
     Return array of shape (n_points+1, 4): x, deflection, moment, shear.
     Matches the point-by-point output of the original Fortran program.
+    All physics functions are fully vectorised — no Python loops.
     """
     xs = np.linspace(0, params.span, n_points + 1)
-    data = np.column_stack([
+    return np.column_stack([
         xs,
-        np.array([deflection_at(x, params) for x in xs]),
-        np.array([moment_at(x, params) for x in xs]),
-        np.array([shear_at(x, params) for x in xs]),
+        deflection_at(xs, params),
+        moment_at(xs, params),
+        shear_at(xs, params),
     ])
-    return data
 
 
 def print_report(params: BeamParams, n_points: int = 10) -> None:
@@ -101,16 +101,23 @@ if __name__ == "__main__":
 
     if len(sys.argv) > 1:
         # Read from file (same format as Fortran stdin)
-        with open(sys.argv[1]) as f:
-            lines = f.read().splitlines()
-        params = BeamParams(
-            span       = float(lines[0]),
-            load       = float(lines[1]),
-            e_modulus  = float(lines[2]),
-            inertia    = float(lines[3]),
-            sec_modulus= float(lines[4]),
-        )
-        n_pts = int(lines[5]) if len(lines) > 5 else 10
+        try:
+            with open(sys.argv[1]) as f:
+                lines = [l.strip() for l in f if l.strip()]
+            if len(lines) < 5:
+                print(f"Error: input file must have at least 5 lines (span, load, E, I, S)", file=sys.stderr)
+                sys.exit(1)
+            params = BeamParams(
+                span        = float(lines[0]),
+                load        = float(lines[1]),
+                e_modulus   = float(lines[2]),
+                inertia     = float(lines[3]),
+                sec_modulus = float(lines[4]),
+            )
+            n_pts = int(lines[5]) if len(lines) > 5 else 10
+        except (ValueError, IndexError) as exc:
+            print(f"Error parsing input file: {exc}", file=sys.stderr)
+            sys.exit(1)
     else:
         # Example: 6m steel beam, 5 kN/m UDL, 200 GPa, IPE 200 section
         params = BeamParams(
